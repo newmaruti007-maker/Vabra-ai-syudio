@@ -44,10 +44,17 @@ export default {
 
         const result = await response.json();
 
-        return Response.json(result, {
-          status: response.status
-        });
+        if (!response.ok) {
+  return Response.json(
+    {
+      error: result.error?.message || "Gemini API error",
+      status: response.status
+    },
+    { status: response.status }
+  );
+}
 
+return Response.json(result);
       } catch (error) {
         return Response.json(
           { error: error.message || "Server error" },
