@@ -118,28 +118,150 @@ function imagePart(file){
  });
 }
 
-$('generate').addEventListener('click',async()=>{
- const prompt=$('prompt').value.trim();
- if(!prompt){$('status').textContent='પહેલા વિષય અથવા prompt લખો.';return;}
- const btn=$('generate');btn.disabled=true;btn.textContent='⏳ AI કામ કરી રહ્યું છે...';
- $('status').textContent='Cloudflare Worker મારફતે request મોકલાઈ રહી છે...';
- const language=$('language').value,length=$('length').value,ratio=$('ratio').value,style=$('style').value;
- const instruction=`You are a creative assistant for VABRA AI STUDIO. Respond in ${language}. Mode: ${selected}. User prompt: ${prompt}. Length: ${length}. Aspect ratio: ${ratio}. Style: ${style}. Task: ${modeNames[selected]}. For video prompts include subject, scene, motion, camera, lighting, mood, and negative prompt. For story/script use clear structure. For voice/music provide text prompts only; do not claim audio was generated. Return useful headings.`;
- try{
-  const payload={prompt:instruction,mode:selected,language,length,ratio,style};
-  const file=$('image').files[0];
-  if(file&&['image-video','image-image'].includes(selected))payload.image=await imagePart(file);
-  const res=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  const data=await res.json().catch(()=>({}));
-  if(!res.ok)throw new Error(data.error||data.message||`Server error ${res.status}`);
-  const answer=data.text||data.result||data.output||data.response||data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
-  if(!answer)throw new Error('AI તરફથી ખાલી જવાબ મળ્યો. Worker response તપાસો.');
-  $('output').textContent=answer;
-  $('status').textContent='✅ AI result તૈયાર છે. આ text/prompt છે; actual video/image/audio file અહીં જનરેટ થતી નથી.';
- }catch(e){
-  $('status').textContent='❌ '+e.message;
-  $('output').textContent='Error: '+e.message+'\nCloudflare Worker /api/generate, GEMINI_API_KEY secret અને deployment તપાસો.';
- }finally{btn.disabled=false;btn.textContent='✨ Generate with AI';}
+$('generate').addEventListener('click', async () => {
+  const prompt = $('prompt').value.trim();
+
+  if (!prompt) {
+    $('status').textContent = 'પહેલા વિષય અથવા prompt લખો.';
+    return;
+  }
+
+  const btn = $('generate');
+  btn.disabled = true;
+  btn.textContent = '⏳ AI કામ કરી રહ્યું છે...';
+
+  $('mediaResult').innerHTML = '';
+  $('status').textContent = 'AI request મોકલાઈ રહી છે...';
+
+  const language = $('language').value;
+  const length = $('length').value;
+  const ratio = $('ratio').value;
+  const style = $('style').value;
+
+  try {
+    // REAL IMAGE GENERATION
+    if (selected === 'text-image') {
+      $('status').textContent = '🎨 Hugging Face Image બનાવી રહ્યું છે...';
+
+      const imagePrompt =
+        `${prompt}. Style: ${style}. Aspect ratio: ${ratio}. High quality, detailed image.`;
+
+      const res = await fetch('/api/image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          prompt: imagePrompt
+        })
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        let message = errorText;
+
+        try {
+          message = JSON.parse(errorText).error || errorText;
+        } catch {}
+
+        throw new Error(message || 'Image generation failed');
+      }
+
+      const blob = await res.blob();
+
+      if (!blob.type.startsWith('image/')) {
+        throw new Error('Image file મળતી નથી. API response તપાસો.');
+      }
+
+      const imageURL = URL.createObjectURL(blob);
+
+      const img = document.createElement('img');
+      img.src = imageURL;
+      img.alt = 'Generated AI Image';
+      img.style.maxWidth = '100%';
+      img.style.borderRadius = '14px';
+      img.style.marginTop = '12px';
+
+      const download = document.createElement('a');
+      download.href = imageURL;
+      download.download = 'vabra-ai-image.png';
+      download.textContent = '⬇️ Download Image';
+      download.style.display = 'block';
+      download.style.color = '#55d6e8';
+      download.style.marginTop = '12px';
+
+      $('mediaResult').appendChild(img);
+      $('mediaResult').appendChild(download);
+
+      $('output').textContent =
+        '✅ તમારી AI Image તૈયાર થઈ ગઈ છે!';
+
+      $('status').textContent =
+        '✅ Image Generation સફળ થયું. તમે ઇમેજ જોઈ અને Download કરી શકો છો.';
+
+      return;
+    }
+
+    // GEMINI TEXT GENERATION
+    const instruction = `You are a creative assistant for VABRA AI STUDIO.
+Respond in ${language}.
+Mode: ${selected}.
+User prompt: ${prompt}.
+Length: ${length}.
+Aspect ratio: ${ratio}.
+Style: ${style}.
+Task: ${modeNames[selected]}.
+For video prompts include subject, scene, motion, camera, lighting, mood, and negative prompt.
+For story/script use clear structure.
+For voice/music provide text prompts only.
+Return useful headings.`;
+
+    $('status').textContent = 'Gemini AI જવાબ બનાવી રહ્યું છે...';
+
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        prompt: instruction,
+        mode: selected,
+        language,
+        length,
+        ratio,
+        style
+      })
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(data.error || `Server error ${res.status}`);
+    }
+
+    const answer = data.text || '';
+
+    if (!answer) {
+      throw new Error('AI તરફથી ખાલી જવાબ મળ્યો.');
+    }
+
+    $('output').textContent = answer;
+
+    if (['image-image', 'image-video'].includes(selected)) {
+      $('status').textContent =
+        '✅ Prompt તૈયાર છે. આ મોડમાં actual image/video generation હજી જોડાયેલું નથી.';
+    } else {
+      $('status').textContent =
+        '✅ Gemini AI result તૈયાર છે.';
+    }
+
+  } catch (error) {
+    $('status').textContent = '❌ ' + error.message;
+    $('output').textContent = 'Error: ' + error.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Generate with AI';
+  }
 });
 
 $('copy').addEventListener('click',async()=>{
